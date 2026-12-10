@@ -4,7 +4,7 @@ export default defineConfig({
   testDir: './tests',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  retries: 0, // a failure is reported, never retried away
   workers: process.env.CI ? 1 : undefined,
   reporter: [
     ['html'],
