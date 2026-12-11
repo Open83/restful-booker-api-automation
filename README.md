@@ -1,5 +1,9 @@
 # RESTful Booker API Automation Framework
 
+[![Playwright Tests](https://github.com/Open83/restful-booker-api-automation/actions/workflows/playwright.yml/badge.svg)](https://github.com/Open83/restful-booker-api-automation/actions/workflows/playwright.yml)
+
+CI runs on every push and pull request, and every Monday (06:00 UTC), with retries 0. It targets the public RESTful Booker demo API, which anyone can change.
+
 A professional, portfolio-ready API automation testing framework built with **Playwright Test** and **TypeScript**, designed to demonstrate core QA automation skills for testing RESTful APIs.
 
 ## Project Overview
@@ -261,7 +265,7 @@ Reports are generated in `playwright-report/` directory.
 The project includes a GitHub Actions workflow (`.github/workflows/playwright.yml`) that:
 
 1. Triggers on push to main/master branches
-2. Triggers on pull requests
+2. Triggers on pull requests, on manual dispatch, and weekly (Mondays 06:00 UTC)
 3. Runs tests in isolation
 4. Generates and archives test reports
 5. Reports pass/fail status
@@ -269,7 +273,7 @@ The project includes a GitHub Actions workflow (`.github/workflows/playwright.ym
 ### Workflow Configuration
 
 - **Runtime**: Ubuntu latest
-- **Node Version**: 18.x
+- **Node Version**: 20.x
 - **Artifact Retention**: 30 days
 - **Workers**: Configurable (default: 2 parallel workers)
 
@@ -346,13 +350,33 @@ expect(response.status()).toBe(404);
 ✓ **CI/CD**: GitHub Actions automation
 ✓ **Professional Practices**: Meaningful assertions, no fake tests, real results
 
+## Negative tests: assertions fixed (2026-12-10)
+
+Three of the eight negative tests (`POST /booking` with a negative price, an invalid date, and checkout before checkin) used to end with `expect(response.ok).toBeTruthy()`. `ok` is a method on Playwright's `APIResponse`, so `response.ok` is a function reference and always truthy: the assertion could never fail, whatever the API returned. They now assert:
+
+- the HTTP status is 200 (the API accepts the payload);
+- the response body contains the booking as stored (the negative price, the reversed dates, and for the invalid date a mangled value that is neither `invalid-date` nor a valid `YYYY-MM-DD`);
+- a `GET /booking/{id}` read-back returns the same stored values.
+
+### Proof that each fixed test can fail
+
+For each test I changed the status expectation from `toBe(200)` to `toBe(400)` (what the test would see if the API began rejecting the payload), ran it with `--retries=0`, and reverted the change. Each run failed on the changed line:
+
+| Test | Mutation | Result |
+|---|---|---|
+| negative price | line 41: `toBe(400)` | failed: `Expected: 400`, `Received: 200` |
+| invalid date format | line 61: `toBe(400)` | failed: `Expected: 400`, `Received: 200` |
+| checkout before checkin | line 84: `toBe(400)` | failed: `Expected: 400`, `Received: 200` |
+
+The unmodified file then passed: 8 of 8 negative tests.
+
 ## API Limitations & Observations
 
 ### Permissive Validation
 - API accepts negative prices without error
-- API accepts invalid date formats without error
+- API accepts invalid date formats without error, and silently stores a mangled string instead of the date (for example `invalid-date` becomes `0NaN-aN-aN`)
 - API accepts reversed date ranges (checkout before checkin)
-- These behaviors are tested but noted as API characteristics, not failures
+- These behaviours are pinned by tests that assert the status code, the response body and a read-back from `GET /booking/{id}`, so they fail if the API starts validating input or stores something different (see the next section)
 
 ### Token Format
 - Auth tokens are 15-16 character hex strings

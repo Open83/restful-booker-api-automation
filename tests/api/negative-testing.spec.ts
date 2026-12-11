@@ -25,17 +25,30 @@ test.describe('Negative Testing', () => {
     expect(response.bookingid).toBeGreaterThan(0);
   });
 
-  test('POST /booking with negative price is accepted by API', async ({ request }) => {
+  // The three tests below pin what this API really does with invalid input: it accepts the payload (HTTP 200)
+  // and stores it. Each one used to assert `expect(response.ok).toBeTruthy()`, but `ok` is a method on
+  // APIResponse, so the bare reference is always truthy and the assertion could never fail. They now assert the
+  // status code, the response body and a read-back from GET /booking/{id}. If the API starts validating input
+  // (HTTP 400) or stores something different, they fail.
+
+  test('POST /booking with negative price is accepted and stored as sent', async () => {
     const bookingWithNegativePrice = {
       ...validBooking,
       totalprice: -100,
     };
 
     const response = await bookingClient.postResponse('/booking', bookingWithNegativePrice);
-    expect(response.ok).toBeTruthy();
+    expect(response.status()).toBe(200);
+
+    const created = await response.json();
+    expect(created.bookingid).toBeGreaterThan(0);
+    expect(created.booking.totalprice).toBe(-100);
+
+    const stored = await bookingClient.getBooking(created.bookingid);
+    expect(stored.totalprice).toBe(-100);
   });
 
-  test('POST /booking with invalid date format is accepted by API', async () => {
+  test('POST /booking with invalid date format is accepted and the date is silently corrupted', async () => {
     const bookingWithInvalidDate = {
       ...validBooking,
       bookingdates: {
@@ -45,10 +58,20 @@ test.describe('Negative Testing', () => {
     };
 
     const response = await bookingClient.postResponse('/booking', bookingWithInvalidDate);
-    expect(response.ok).toBeTruthy();
+    expect(response.status()).toBe(200);
+
+    const created = await response.json();
+    // The API does not reject the value and does not keep it either: it stores a mangled string, not a date.
+    const storedCheckin: string = created.booking.bookingdates.checkin;
+    expect(storedCheckin).not.toBe('invalid-date');
+    expect(storedCheckin).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(created.booking.bookingdates.checkout).toBe('2025-03-20');
+
+    const stored = await bookingClient.getBooking(created.bookingid);
+    expect(stored.bookingdates.checkin).toBe(storedCheckin);
   });
 
-  test('POST /booking with checkout before checkin is accepted by API', async () => {
+  test('POST /booking with checkout before checkin is accepted and stored as sent', async () => {
     const bookingWithBackwardDates = {
       ...validBooking,
       bookingdates: {
@@ -58,7 +81,13 @@ test.describe('Negative Testing', () => {
     };
 
     const response = await bookingClient.postResponse('/booking', bookingWithBackwardDates);
-    expect(response.ok).toBeTruthy();
+    expect(response.status()).toBe(200);
+
+    const created = await response.json();
+    expect(created.booking.bookingdates).toEqual({ checkin: '2025-03-20', checkout: '2025-03-15' });
+
+    const stored = await bookingClient.getBooking(created.bookingid);
+    expect(stored.bookingdates).toEqual({ checkin: '2025-03-20', checkout: '2025-03-15' });
   });
 
   test('PUT /booking with incomplete booking data should return 400', async () => {
